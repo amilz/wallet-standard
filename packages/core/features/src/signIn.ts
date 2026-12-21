@@ -1,4 +1,5 @@
 import type { WalletAccount } from '@wallet-standard/base';
+import type { SolanaSignatureScheme, SolanaTypedSignerAccount } from './signatureScheme.js';
 
 /** Name of the feature. */
 export const SolanaSignIn = 'solana:signIn';
@@ -120,16 +121,17 @@ export interface SolanaSignInOutput {
     readonly signedMessage: Uint8Array;
 
     /**
-     * Message signature produced.
-     * If the signature type is provided, the signature must be Ed25519.
+     * Message signature produced, in the scheme given by the signature type.
      */
     readonly signature: Uint8Array;
 
     /**
      * Optional type of the message signature produced.
      * If not provided, the signature must be Ed25519.
+     * It must be provided, and be the signature scheme of the account, when the account is a
+     * {@link SolanaTypedSignerAccount}.
      */
-    readonly signatureType?: 'ed25519';
+    readonly signatureType?: SolanaSignatureScheme;
 
     /**
      * Optional format of the message that was signed.
