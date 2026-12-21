@@ -1,0 +1,225 @@
+# Solana Wallet Standard 2.0
+
+Status: draft for discussion.
+
+This document specifies version `2.0.0` of the Solana features of the Wallet Standard. Version `2.0.0` adds signers that don't use Ed25519, starting with ML-DSA-44, to every feature that signs.
+
+The key words "MUST", "MUST NOT", "SHOULD", "SHOULD NOT" and "MAY" are to be interpreted as described in [RFC 2119](https://www.ietf.org/rfc/rfc2119.txt) and [RFC 8174](https://www.ietf.org/rfc/rfc8174.txt).
+
+## Dependencies
+
+| Document | Defines | Status |
+| --- | --- | --- |
+| [SIMD-0759](https://github.com/solana-foundation/solana-improvement-documents/blob/main/proposals/0759-typed-transaction-signers.md) | v2 transactions, typed signatures, typed signer addresses | Idea |
+| [FIPS 204](https://csrc.nist.gov/pubs/fips/204/final) | ML-DSA-44 | Final |
+| [sRFC 19](https://github.com/solana-foundation/SRFCs/discussions/19) | Transaction IDs | Draft |
+| [RPC proposal 0067](https://github.com/solana-rpc/specs/pull/120) | Transaction lookup keys | Open |
+| [sRFC 38](https://github.com/solana-foundation/SRFCs/discussions/3) | Offchain message version 1 | In use |
+
+Where this document and SIMD-0759 disagree about transactions, SIMD-0759 is authoritative.
+
+## Conformance
+
+A wallet conforms to this specification for a feature when it advertises version `2.0.0` of that feature. A wallet MAY advertise version `2.0.0` of some features and an earlier version of others.
+
+A wallet that advertises an earlier version of a feature is not bound by this document for that feature, and an app MUST NOT rely on the behavior described here when using it.
+
+## Signature schemes
+
+| `SolanaSignatureScheme` | SIMD-0759 scheme | Public key | Signature | Address |
+| --- | --- | --- | --- | --- |
+| `'ed25519'` | `0x00` | 32 bytes | 64 bytes | The public key |
+| `'ml-dsa-44'` | `0x01` | 1,312 bytes | 2,420 bytes | Derived from the public key |
+
+An ML-DSA-44 signature in this document is always the output of `ML-DSA.Sign` (Algorithm 2 of FIPS 204), and is verified with `ML-DSA.Verify` (Algorithm 3). The pre-hashed variant, HashML-DSA, MUST NOT be used.
+
+### Signing context
+
+Every ML-DSA-44 signature defined by this document, over a transaction or over a message, MUST be produced and verified with the 32-byte address of the signer as the context string `ctx`:
+
+```text
+signature = ML-DSA.Sign(private_key, bytes_to_sign, ctx = address)
+valid     = ML-DSA.Verify(public_key, bytes_to_sign, signature, ctx = address)
+```
+
+The context is the same for transactions and for messages. A signature over a message is therefore also a valid signature over a transaction whose message has the same bytes. The rules under [Messages](#messages) keep the two apart.
+
+## Accounts
+
+### Ed25519 accounts
+
+An account that signs with Ed25519 is a `WalletAccount`, unchanged from earlier versions. Its `publicKey` is 32 bytes and its `address` is the base58 encoding of its `publicKey`.
+
+### Typed signer accounts
+
+An account that signs with any other scheme is a `SolanaTypedSignerAccount`, a `WalletAccount` with two more properties:
+
+| Property | Value |
+| --- | --- |
+| `address` | Base58 encoding of the 32-byte typed signer address |
+| `publicKey` | Public key of the scheme. For ML-DSA-44, the 1,312-byte encoding of FIPS 204 |
+| `signatureScheme` | Scheme of the account. `'ml-dsa-44'` |
+| `bump` | Bump used to derive the address, an integer from 0 to 255 |
+
+The typed signer address is the one defined by SIMD-0759:
+
+```text
+address = sha256(
+    "typed-signer" ||
+    scheme ||
+    sha256(public_key) ||
+    bump ||
+    SYSTEM_PROGRAM_ID ||
+    "ProgramDerivedAddress"
+)
+```
+
+- A wallet MUST only expose a typed signer account whose `address`, `publicKey`, `signatureScheme` and `bump` satisfy this derivation, with an address that is off the Ed25519 curve.
+- A wallet SHOULD use the canonical bump, the largest bump that yields an off-curve address.
+- A wallet MUST advertise version `2.0.0` of every feature that a typed signer account lists in its `features`.
+- A wallet SHOULD derive ML-DSA-44 keys as SIMD-0759 recommends, so that a seed restores to the same address in another wallet.
+
+An app MUST NOT derive the address of an account from its `publicKey`, or its `publicKey` from its address, without checking `signatureScheme`. An account without a `signatureScheme` is an Ed25519 account.
+
+## Transactions
+
+This section applies to `solana:signTransaction`, `solana:signAndSendTransaction` and `solana:signAndSendAllTransactions`.
+
+### Advertising
+
+- `supportedTransactionVersions` MUST include `2`.
+- `supportedSignatureSchemes` MUST be provided, and MUST include the scheme of every account of the wallet that lists the feature.
+
+### Input
+
+An app serializes a v2 transaction as SIMD-0759 defines it. For every required signer that hasn't signed yet, whatever its scheme, the app MUST write the typed signature `0x00` followed by 64 zero bytes.
+
+A typed signature takes 65 bytes for Ed25519 and 3,734 bytes for ML-DSA-44. Signing with an ML-DSA-44 account therefore grows the transaction by 3,669 bytes, and the app MUST leave that room under the transaction size limit of the chain for every ML-DSA-44 signer.
+
+### Signing
+
+To sign a v2 transaction in which the account is a required signer, a wallet:
+
+1. MUST sign the message of the transaction, the bytes from the version byte up to the typed signatures.
+2. MUST replace the typed signature of the account with:
+    - `0x00 || signature` for an Ed25519 account.
+    - `0x01 || bump || public_key || signature` for an ML-DSA-44 account.
+3. MUST leave the typed signatures of the other signers unchanged, unless it changed the message.
+
+A wallet MUST reject a legacy, v0 or v1 transaction when the account is a typed signer account. Only v2 transactions carry typed signatures.
+
+### Output of signing and sending
+
+`signature` in the output of `solana:signAndSendTransaction` and `solana:signAndSendAllTransactions` is the key that the transaction can be looked up by, as 64 bytes:
+
+| Transaction version | `signature` |
+| --- | --- |
+| Legacy, v0, v1 | The first signature of the transaction |
+| v2 | The 32-byte transaction ID followed by 32 bytes of `0xff` |
+
+The transaction ID of a v2 transaction is the message hash of sRFC 19, `BLAKE3("solana-tx-message-v1" || message)`, whatever the scheme of its first signer.
+
+## Messages
+
+This section applies to `solana:signMessage`, `solana:signIn` and `solana:signOffchainMessage`.
+
+- A wallet MUST provide `signatureType` in every output, set to the scheme of the account that signed.
+- An Ed25519 account signs with Ed25519, as in earlier versions. An ML-DSA-44 account signs as described under [Signing context](#signing-context).
+- `signature` is the signature alone: 64 bytes for Ed25519 and 2,420 bytes for ML-DSA-44. The public key and bump of a typed signer are not part of it. An app reads them from the account.
+- A wallet MUST NOT sign, as a message, bytes that it can parse as the message of a Solana transaction of any version.
+
+### `solana:signMessage`
+
+The bytes signed are `signedMessage`.
+
+### `solana:signIn`
+
+The bytes signed are `signedMessage`. The address in the sign-in message is the `address` of the account, which for a typed signer account is its typed signer address.
+
+When the input has `useOffchainMessage`, the wallet builds an offchain message of the requested `messageVersion` whose content is the sign-in message and whose only required signer is the account. A wallet MUST support `messageVersion` `1` and `2`, and MUST reject `messageVersion` `1` when the account is a typed signer account.
+
+### `solana:signOffchainMessage`
+
+`supportedMessageVersions` MUST include `1` and `2`.
+
+For an input of `messageVersion` `2`, a wallet:
+
+1. MUST reject the input if `requiredSigners` is empty, has more than 255 entries, has an entry that isn't 32 bytes, or has two equal entries.
+2. MUST reject the input if the 32-byte address of `account` is not in `requiredSigners`.
+3. MUST reject the input if `message` is empty.
+4. MUST build the version 2 offchain message below from the sorted `requiredSigners` and the UTF-8 encoding of `message`, and return it as `signedOffchainMessage`.
+5. MUST sign `signedOffchainMessage` with the account.
+
+A wallet MUST reject an input of `messageVersion` `1` when the account is a typed signer account. The signers of a version 1 message are Ed25519 public keys.
+
+## Offchain message version 2
+
+Version 2 is version 1 of sRFC 38 with one change: a required signer is identified by its 32-byte address instead of its Ed25519 public key, so that a signer of any scheme can be required. For an Ed25519 signer the two are the same bytes.
+
+### Message
+
+| Field | Size | Value |
+| --- | --- | --- |
+| Signing domain | 16 bytes | `\xffsolana offchain`, in hex `ff736f6c616e61206f6666636861696e` |
+| Version | 1 byte | `0x02` |
+| Signer count | 1 byte | From 1 to 255 |
+| Signer addresses | 32 bytes each | The addresses of the required signers |
+| Content | The rest | UTF-8 text |
+
+- The signer addresses MUST be free of duplicates.
+- The signer addresses MUST be in ascending order by unsigned byte-wise comparison of their 32 bytes, not of their base58 encodings.
+- The content MUST be valid UTF-8 and MUST NOT be empty.
+
+### Signatures
+
+Each required signer signs the whole message, from the signing domain to the end of the content:
+
+- An Ed25519 signer produces an Ed25519 signature.
+- An ML-DSA-44 signer produces an ML-DSA-44 signature with its address as the context string.
+
+### Verification
+
+To verify the signature of one signer, a verifier needs the message, the signature, and for a typed signer its scheme, bump and public key. The verifier:
+
+1. MUST check that the message is well formed and that it is the message it expects.
+2. For an Ed25519 signer, MUST check that the public key is one of the signer addresses, and verify the signature with it.
+3. For a typed signer, MUST derive the typed signer address from the scheme, bump and public key, check that it is off-curve and one of the signer addresses, and verify the signature with the public key and that address as the context string.
+
+### Envelope
+
+The envelope of sRFC 38 holds one 64-byte signature per signer and can't hold a version 2 message signed by a typed signer. This version defines no envelope. A wallet returns each signature on its own, and an app that collects several carries them alongside the message.
+
+## Test vectors
+
+### Typed signer address
+
+```text
+scheme             0x01 (ML-DSA-44)
+public_key         1,312 bytes, where byte i is i mod 256
+sha256(public_key) 0305c2e8771f9da8bdea86947336b21ff9475fa343831b72edcc36c8e6396a8a
+bump               254 (canonical)
+address            G78e5mFTLbMrH38X2Q1UgdpWi1GUwCi5mBWEZhq17E7j
+address, hex       e0716d34cacf040a5fa7a8740a3afe96956b2910f30a4a7e2184b3c1a5c6c84a
+```
+
+### Offchain message version 2
+
+The message with the address above as its only signer and the content `Hello, world!`, 63 bytes:
+
+```text
+ff736f6c616e61206f6666636861696e
+02
+01
+e0716d34cacf040a5fa7a8740a3afe96956b2910f30a4a7e2184b3c1a5c6c84a
+48656c6c6f2c20776f726c6421
+```
+
+## Open questions
+
+- **Connecting.** `standard:connect` has no way for an app to say that it understands typed signer accounts. An app that predates this document will receive an account that it can't build a transaction for.
+- **Account properties.** Libraries that copy the known properties of a `WalletAccount` drop `signatureScheme` and `bump`.
+- **Key derivation.** SIMD-0759 derives an ML-DSA-44 key from a 32-byte seed, and doesn't say where a wallet gets that seed from a recovery phrase. Two wallets restore the same address only if they agree.
+- **Signing context.** A context for messages that differs from the one for transactions would separate the two by construction, in place of the rule that a wallet refuses to sign a transaction as a message.
+- **Envelope.** An envelope for version 2 offchain messages has to carry signatures of different lengths, with the bump and public key of typed signers.
+- **Transaction IDs.** sRFC 19 and RPC proposal 0067 are not final.
+- **Signature test vectors.** This document has no ML-DSA-44 signature vectors yet.
