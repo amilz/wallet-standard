@@ -21,7 +21,8 @@ export type SolanaSignatureScheme = 'ed25519' | 'ml-dsa-44';
  * `bump`. Such an account can only sign v2 transactions. Its typed signature carries the bump and the public key along
  * with the signature, and takes 3,734 bytes of the transaction for ML-DSA-44.
  *
- * An account without a signature scheme is an Ed25519 account.
+ * An account without a signature scheme is an Ed25519 account only if its `publicKey` is 32 bytes and encodes to its
+ * `address`. Any other account without a signature scheme must not be used.
  */
 export type SolanaTypedSignerAccount = WalletAccount &
     (

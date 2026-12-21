@@ -134,13 +134,14 @@ export interface SolanaSignInOutput {
     /**
      * Optional type of the message signature produced.
      * If not provided, the signature must be Ed25519.
-     * It must be provided, and be the signature scheme of the account, when the account doesn't sign with Ed25519.
+     * A wallet that advertises version `2.0.0` of the feature must provide it, as the signature scheme of the account.
      */
     readonly signatureType?: SolanaSignatureScheme;
 
     /**
      * Optional format of the message that was signed.
      * If not provided, the message format is not specified.
+     * A wallet that advertises version `2.0.0` of the feature must provide it when it signs an offchain message.
      */
     readonly signedMessageFormat?: SignedMessageFormat;
 }

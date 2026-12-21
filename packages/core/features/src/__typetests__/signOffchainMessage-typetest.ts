@@ -38,7 +38,7 @@ const account = null as unknown as WalletAccount;
     {
         ({
             account,
-            message: '',
+            message: 'Hello, world!',
             messageVersion: 2,
             requiredSigners: [new Uint8Array(32)],
         }) satisfies SolanaSignOffchainMessageInputV2;

@@ -24,6 +24,8 @@ A wallet conforms to this specification for a feature when it advertises version
 
 A wallet that advertises an earlier version of a feature is not bound by this document for that feature, and an app MUST NOT rely on the behavior described here when using it.
 
+Two sets of rules bind a wallet that advertises version `2.0.0` of any feature, whichever feature that is: the rules for [accounts](#accounts) and the rules for [`solana:signMessage`](#solanasignmessage).
+
 ## Signature schemes
 
 | `SolanaSignatureScheme` | SIMD-0759 scheme | Public key | Signature | Address |
@@ -80,10 +82,25 @@ address = sha256(
 )
 ```
 
-- A wallet MUST only expose an ML-DSA-44 account whose `address`, `publicKey` and `bump` satisfy this derivation, with an address that is off the Ed25519 curve.
-- A wallet SHOULD use the canonical bump, the largest bump that yields an off-curve address.
+where `||` is byte concatenation and:
+
+- `"typed-signer"` and `"ProgramDerivedAddress"` are their ASCII bytes, 12 and 21 of them, with no length prefix and no terminator.
+- `scheme` is the byte `0x01`, and `bump` is one byte.
+- `sha256(public_key)` is the 32-byte digest of the 1,312-byte public key.
+- `SYSTEM_PROGRAM_ID` is the address of the System Program, 32 zero bytes.
+
+The address MUST be off-curve. An address is on-curve if and only if its 32 bytes decompress as a compressed Edwards-Y point, which is the check that rejects a program derived address. The order of the point plays no part in it.
+
+- A wallet MUST only expose an ML-DSA-44 account whose `address`, `publicKey` and `bump` satisfy this derivation, with an address that is off-curve.
+- A wallet SHOULD use the canonical bump: the first bump, counting down from 255 to 0, that yields an off-curve address.
+- An app MUST accept any bump for which the derivation yields the address of the account. It MUST NOT require the canonical bump.
 - A wallet MUST advertise version `2.0.0` of every feature specified by this document that an ML-DSA-44 account lists in its `features`.
-- A wallet SHOULD derive ML-DSA-44 keys as SIMD-0759 recommends, so that a seed restores to the same address in another wallet.
+- A wallet SHOULD derive the ML-DSA-44 key of an account from a 32-byte seed as SIMD-0759 recommends, so that a seed restores to the same address in another wallet:
+
+```text
+xi = sha256("solana-ml-dsa-44-key-derive-v1" || seed)
+(public_key, private_key) = ML-DSA.KeyGen_internal(xi)
+```
 
 An app MUST NOT derive the address of an account from its `publicKey`, or its `publicKey` from its address, without checking `signatureScheme`.
 
@@ -133,26 +150,39 @@ The transaction ID of a v2 transaction is the message hash of sRFC 19, `BLAKE3("
 
 `solana:signOffchainMessage` is the feature that signs messages for accounts of every scheme. An ML-DSA-44 account signs a message only as a version 2 offchain message.
 
-- A wallet MUST provide `signatureType` in every output of `solana:signIn` and `solana:signOffchainMessage`, set to the scheme of the account that signed.
+- A wallet MUST provide `signatureType` in every output of `solana:signIn` and `solana:signOffchainMessage`, set to the scheme of the account that signed. An app MUST reject an output whose `signatureType` isn't the scheme of the account.
 - `signature` is the signature alone: 64 bytes for Ed25519 and 2,420 bytes for ML-DSA-44. The public key and bump of an ML-DSA-44 signer are not part of it. An app reads them from the account.
 
 ### `solana:signMessage`
 
 `solana:signMessage` is deprecated. It has no version `2.0.0`, and it signs arbitrary bytes with Ed25519 only.
 
-- A wallet MUST NOT list `solana:signMessage` in the `features` of an ML-DSA-44 account.
-- A wallet MAY keep offering an earlier version of it for Ed25519 accounts.
-- An app SHOULD use `solana:signOffchainMessage` instead.
+A wallet that advertises version `2.0.0` of any feature:
+
+- MUST NOT list `solana:signMessage` in the `features` of an ML-DSA-44 account.
+- MAY keep offering an earlier version of it for Ed25519 accounts.
+- MUST reject a `solana:signMessage` input whose `message` starts with the 16-byte signing domain of offchain messages, or parses as the message of a transaction of any version. An app asks for those signatures through `solana:signOffchainMessage` and the transaction features, where the wallet applies the rules of this document to what it signs.
+
+An app SHOULD use `solana:signOffchainMessage` instead.
 
 ### `solana:signIn`
 
 The address in the sign-in message is the `address` of the account, which for an ML-DSA-44 account is its typed signer address.
 
+A wallet MUST reject an input whose `domain` isn't the domain of the app that makes the request.
+
 When the input has `useOffchainMessage`, the wallet builds an offchain message of the requested `messageVersion` whose content is the sign-in message and whose only required signer is the account, and returns it as `signedMessage`.
 
 - A wallet MUST support `messageVersion` `1` and `2`.
+- A wallet that signs an offchain message MUST set `signedMessageFormat` to `{ kind: 'offchainMessage', messageVersion }` in the output.
 - When the account is an ML-DSA-44 account, a wallet MUST reject an input that has no `useOffchainMessage`, or that requests `messageVersion` `1`.
+- When the input has no `address` and the wallet chooses the account, it MUST choose one that can sign the requested format, and reject the input only if it has none.
 - An app SHOULD request `messageVersion` `2`, which an account of either scheme can sign.
+
+To verify an output that was signed as a version 2 offchain message, an app:
+
+1. MUST check that the only signer address of `signedMessage` is the address of `account`, and verify `signature` for that account as [Verification](#verification) describes.
+2. MUST parse the content of `signedMessage` as a sign-in message, and check that its address is the `address` of `account` and that its other fields are the ones the app asked for.
 
 ### `solana:signOffchainMessage`
 
@@ -162,17 +192,27 @@ For an input of `messageVersion` `2`, a wallet:
 
 1. MUST reject the input if `requiredSigners` is empty, has more than 255 entries, has an entry that isn't 32 bytes, or has two equal entries.
 2. MUST reject the input if the 32-byte address of `account` is not in `requiredSigners`.
-3. MUST reject the input if `message` is empty.
-4. MUST build the version 2 offchain message below from the sorted `requiredSigners` and the UTF-8 encoding of `message`, and return it as `signedOffchainMessage`.
+3. MUST reject the input if `message` is empty, or isn't a well-formed string because it has an unpaired surrogate.
+4. MUST build the version 2 offchain message below from the sorted `requiredSigners` and the UTF-8 encoding of `message`, and return it as `signedOffchainMessage`. The wallet encodes `message` as it is: it doesn't normalize it, and doesn't add or remove a byte order mark.
 5. MUST sign `signedOffchainMessage` with the account.
 
 A wallet MUST reject an input of `messageVersion` `1` when the account is an ML-DSA-44 account. The signers of a version 1 message are Ed25519 public keys.
 
-An app that needs the signatures of several signers calls the feature once for each account, with the same `message` and `requiredSigners`. Every call returns the same `signedOffchainMessage` bytes, and the app MUST check that they are the bytes it expects before it uses a signature.
+For an input of either version, a wallet MUST reject a `message` that starts with a line of the form `<domain> wants you to sign in with your Solana account:` unless `<domain>` is the domain of the app that makes the request. A sign-in signed as an offchain message and a plain offchain message with the same content are the same bytes, so without this rule one app could ask for a signature that signs the user in to another.
+
+A wallet MAY reject a message that is longer than it can show or sign.
+
+#### Several signers
+
+An app that needs the signatures of several signers asks each account to sign, with the same `message` and `requiredSigners` in every input. The accounts of one wallet can sign as several inputs of one call. The accounts of different wallets take one call to each wallet.
+
+Every output has the same `signedOffchainMessage` bytes. The app MUST verify each output as [Verification](#verification) describes, and MUST NOT treat the message as signed until it is fully signed.
+
+The signers can be of different schemes. Every wallet that signs has to advertise version `2.0.0` of the feature, the wallet of an Ed25519 signer included.
 
 ## Offchain message version 2
 
-Version 2 is version 1 of sRFC 38 with one change: a required signer is identified by its 32-byte address instead of its Ed25519 public key, so that a signer of any scheme can be required. For an Ed25519 signer the two are the same bytes.
+Version 2 has the layout of version 1 of sRFC 38. It differs in its version byte, in identifying a required signer by its 32-byte address instead of its Ed25519 public key, so that a signer of any scheme can be required, and in not allowing empty content. For an Ed25519 signer the address and the public key are the same bytes.
 
 ### Message
 
@@ -186,7 +226,21 @@ Version 2 is version 1 of sRFC 38 with one change: a required signer is identifi
 
 - The signer addresses MUST be free of duplicates.
 - The signer addresses MUST be in ascending order by unsigned byte-wise comparison of their 32 bytes, not of their base58 encodings.
-- The content MUST be valid UTF-8 and MUST NOT be empty.
+- The content MUST be well-formed UTF-8 and MUST NOT be empty. It is not normalized, and a byte order mark is part of the content like any other character.
+
+A message is at least 51 bytes. This document sets no maximum length, and an implementation MAY reject a message that is longer than it can handle.
+
+### Decoding
+
+A decoder MUST reject bytes that:
+
+- are shorter than 51 bytes;
+- don't start with the signing domain;
+- have a version other than `0x02`;
+- have a signer count of 0;
+- are too short to hold the signer addresses and one byte of content;
+- have a signer address that isn't greater than the one before it, which covers duplicates;
+- have content that isn't well-formed UTF-8.
 
 ### Signatures
 
@@ -199,15 +253,29 @@ The message doesn't say which scheme a signer uses, and doesn't need to. An addr
 
 ### Verification
 
-To verify the signature of one signer, a verifier needs the message, the signature, the scheme of the signer, and for an ML-DSA-44 signer its bump and public key. An app gets these from the account of the signer. The verifier:
+A signature is verified for one signer. The verifier needs:
 
-1. MUST check that the message is well formed and that it is the message it expects.
-2. For an Ed25519 signer, MUST check that the public key is one of the signer addresses, and verify the signature with it.
-3. For an ML-DSA-44 signer, MUST derive the typed signer address from the scheme, bump and public key, check that it is off-curve and one of the signer addresses, and verify the signature with the public key and that address as the context string.
+- the message that was signed;
+- the address of the signer;
+- the scheme of the signer, and for an ML-DSA-44 signer its bump and public key;
+- the signature.
+
+An app reads the address, scheme, bump and public key from the account that it asked to sign. The verifier:
+
+1. MUST decode the message as [Decoding](#decoding) describes, and MUST check that it is, byte for byte, the message it expects. An app builds the message it expects from the content and the signer addresses that it asked for.
+2. MUST check that the address of the signer is one of the signer addresses of the message.
+3. For an Ed25519 signer, MUST check that the signature is 64 bytes, and verify it with the address of the signer as the public key. It MUST reject a public key or a signature that isn't canonically encoded, and a public key of small order, for which one signature is valid for every message.
+4. For an ML-DSA-44 signer, MUST check that the public key is 1,312 bytes and the signature 2,420 bytes, derive the typed signer address from the scheme, bump and public key, check that it is off-curve and equal to the address of the signer, and verify the signature with the public key and that address as the context string.
+
+A signature counts for the address of its signer and for no other. Step 4 compares the derived address with the address of the signer, not with every signer address of the message, so a signature can't stand in for another required signer.
+
+A message is fully signed when every one of its signer addresses has a signature that passes these steps, over the same message bytes.
 
 ### Envelope
 
-The envelope of sRFC 38 holds one 64-byte signature per signer and can't hold a version 2 message signed by an ML-DSA-44 signer. This version defines no envelope. A wallet returns each signature on its own, and an app that collects several carries them alongside the message.
+The envelope of sRFC 38 holds one 64-byte signature per signer and can't hold the signature of an ML-DSA-44 signer. This version defines no envelope. A wallet returns each signature on its own.
+
+A verifier that didn't ask for the signatures, such as a server that verifies a sign-in or a co-signer on another device, has no account to read. Whoever hands it the message has to hand it, for each signer, the scheme and the signature, and for an ML-DSA-44 signer the bump and public key.
 
 ## Test vectors
 
@@ -234,11 +302,30 @@ e0716d34cacf040a5fa7a8740a3afe96956b2910f30a4a7e2184b3c1a5c6c84a
 48656c6c6f2c20776f726c6421
 ```
 
+### Signatures
+
+[`test-vectors/offchain-message-v2.json`](test-vectors/offchain-message-v2.json) has the signatures of two signers over three version 2 offchain messages with the content `Hello, world!`.
+
+| Signer | Seed | Address | Bump |
+| --- | --- | --- | --- |
+| Ed25519 | 32 bytes of `0x01` | `AKnL4NNf3DGWZJS6cPknBuEGnVsV4A4m5tgebLHaRSZ9` | |
+| ML-DSA-44 | 32 bytes of `0x02` | `Cnbr6hE4vrzQ4qKEJvHpUERPiDBKDE1EfWBtG7yX6K7E` | 254 |
+
+| Message | Signer addresses | Size |
+| --- | --- | --- |
+| 1 | The Ed25519 signer | 63 bytes |
+| 2 | The ML-DSA-44 signer | 63 bytes |
+| 3 | The Ed25519 signer, then the ML-DSA-44 signer | 95 bytes |
+
+The ML-DSA-44 key is derived from its seed as SIMD-0759 recommends. Its signatures are the deterministic variant of `ML-DSA.Sign`, with 32 zero bytes as `rnd`, so that they can be reproduced. A wallet that signs with the hedged variant produces other signatures, which verify the same way.
+
 ## Open questions
 
 - **Connecting.** `standard:connect` has no way for an app to say that it understands ML-DSA-44 accounts. An app that predates this document will receive an account that it can't build a transaction for.
 - **Account properties.** Libraries that copy the known properties of a `WalletAccount` drop `signatureScheme` and `bump`.
 - **Key derivation.** SIMD-0759 derives an ML-DSA-44 key from a 32-byte seed, and doesn't say where a wallet gets that seed from a recovery phrase. Two wallets restore the same address only if they agree.
-- **Envelope.** An envelope for version 2 offchain messages has to carry signatures of different lengths, with the bump and public key of ML-DSA-44 signers.
+- **Envelope.** An envelope for version 2 offchain messages has to carry signatures of different lengths, with the bump and public key of ML-DSA-44 signers. A candidate is a signature count, then one typed signature of SIMD-0759 for each signer address in order, then the message. A decoder has to tell it from the envelope of sRFC 38, which starts with a signature count too.
+- **Co-signers on earlier versions.** A version 2 message with several signers needs every wallet that signs to advertise version `2.0.0` of `solana:signOffchainMessage`. An Ed25519 signer whose wallet doesn't can't take part.
+- **Sign-in and plain messages.** The rule that keeps an offchain message from standing in for a sign-in depends on the wallet recognizing the first line of a sign-in message. A marker in the offchain message that only `solana:signIn` produces would not.
+- **Verification helpers.** `@solana/wallet-standard-util` doesn't verify offchain messages. Its `verifySignIn` returns false for a sign-in signed as an offchain message of either version.
 - **Transaction IDs.** sRFC 19 and RPC proposal 0067 are not final. Two experimental SDK branches disagree on the form: Kit returns the 64-byte lookup key that this document uses, and web3.js returns the 32-byte ID.
-- **Signature test vectors.** This document has no ML-DSA-44 signature vectors yet.

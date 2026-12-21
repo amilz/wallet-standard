@@ -107,11 +107,12 @@ export interface SolanaSignOffchainMessageInputV2 {
     /**
      * UTF-8 message body, as string.
      * The wallet must encode this as UTF-8 using the [WHATWG TextEncoder Standard](https://encoding.spec.whatwg.org/#interface-textencoder)
+     * Must be non-empty and must not have an unpaired surrogate.
      */
     readonly message: string;
 
     /**
-     * Required signer addresses, 32 bytes each.
+     * Required signer addresses, 32 bytes each, 255 at most.
      * The address of an Ed25519 signer is its public key. The address of a signer of any other scheme is the 32 bytes
      * that the `address` of its account encodes, not its `publicKey`.
      * The wallet sorts these lexicographically and rejects duplicates internally to produce the
@@ -137,7 +138,7 @@ export interface SolanaSignOffchainMessageOutput {
     /**
      * Optional type of the message signature produced.
      * If not provided, the signature must be Ed25519.
-     * It must be provided, and be the signature scheme of the account, when the account doesn't sign with Ed25519.
+     * A wallet that advertises version `2.0.0` of the feature must provide it, as the signature scheme of the account.
      */
     readonly signatureType?: SolanaSignatureScheme;
 }
