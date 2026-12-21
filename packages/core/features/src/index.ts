@@ -24,3 +24,4 @@ export * from './signMessage.js';
 export * from './signTransaction.js';
 export * from './signAndSendAllTransactions.js';
 export * from './signOffchainMessage.js';
+export * from './signatureScheme.js';
