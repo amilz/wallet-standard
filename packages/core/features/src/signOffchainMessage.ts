@@ -1,4 +1,5 @@
 import type { ReadonlyUint8Array, WalletAccount } from '@wallet-standard/base';
+import type { SolanaSignatureScheme, SolanaTypedSignerAccount } from './signatureScheme.js';
 
 /** Name of the feature. */
 export const SolanaSignOffchainMessage = 'solana:signOffchainMessage';
@@ -6,7 +7,8 @@ export const SolanaSignOffchainMessage = 'solana:signOffchainMessage';
 /**
  * `solana:signOffchainMessage` is a feature that may be implemented by a {@link "@wallet-standard/base".Wallet}
  * to allow a dapp to request the wallet to sign offchain messages conforming to the Solana offchain message
- * signing specification (https://github.com/solana-foundation/SRFCs/discussions/3).
+ * signing specification. Version 1 of the specification is https://github.com/solana-foundation/SRFCs/discussions/3,
+ * and version 2 is part of the [Solana Wallet Standard 2.0 specification](https://github.com/anza-xyz/wallet-standard/blob/master/SPEC.md).
  */
 export type SolanaSignOffchainMessageFeature = {
     /** Name of the feature. */
@@ -16,13 +18,12 @@ export type SolanaSignOffchainMessageFeature = {
 
         /**
          * Offchain message specification versions this wallet can serialize and sign.
-         * See https://github.com/solana-foundation/SRFCs/discussions/3.
          */
         readonly supportedMessageVersions: readonly SolanaOffchainMessageVersion[];
 
         /**
          * Sign offchain messages using the account's secret key, conforming to the Solana offchain
-         * message signing specification (https://github.com/solana-foundation/SRFCs/discussions/3).
+         * message signing specification.
          *
          * @param inputs Offchain messages to sign.
          *
@@ -33,11 +34,19 @@ export type SolanaSignOffchainMessageFeature = {
     };
 };
 
-/** Version of the feature. */
-export type SolanaSignOffchainMessageVersion = '1.0.0';
+/**
+ * Version of the feature.
+ * A wallet advertising version 2.0.0 conforms to the [Solana Wallet Standard 2.0 specification](https://github.com/anza-xyz/wallet-standard/blob/master/SPEC.md).
+ */
+export type SolanaSignOffchainMessageVersion = '1.0.0' | '2.0.0';
 
-/** Offchain message specification version. */
-export type SolanaOffchainMessageVersion = 1;
+/**
+ * Offchain message specification version.
+ *
+ * - `1` requires signatures from Ed25519 signers only.
+ * - `2` is version 1 with signers of any signature scheme, identified by their addresses.
+ */
+export type SolanaOffchainMessageVersion = 1 | 2;
 
 /**
  * Signs one or more offchain messages, returning for each the full bytes the wallet constructed and signed
@@ -55,7 +64,7 @@ export type SolanaSignOffchainMessageMethod = (
  * Input for signing an offchain message.
  * Discriminated on `messageVersion` to enforce version-specific fields at the type level.
  */
-export type SolanaSignOffchainMessageInput = SolanaSignOffchainMessageInputV1;
+export type SolanaSignOffchainMessageInput = SolanaSignOffchainMessageInputV1 | SolanaSignOffchainMessageInputV2;
 
 /** Input for signing a version 1 offchain message. */
 export interface SolanaSignOffchainMessageInputV1 {
@@ -65,6 +74,7 @@ export interface SolanaSignOffchainMessageInputV1 {
     /**
      * Account to use.
      * Its public key must appear in `requiredSigners`.
+     * A {@link SolanaTypedSignerAccount} can't sign a version 1 offchain message.
      */
     readonly account: WalletAccount;
 
@@ -83,6 +93,34 @@ export interface SolanaSignOffchainMessageInputV1 {
     readonly requiredSigners: readonly WalletAccount['publicKey'][];
 }
 
+/** Input for signing a version 2 offchain message. */
+export interface SolanaSignOffchainMessageInputV2 {
+    /** Offchain message specification version. */
+    readonly messageVersion: 2;
+
+    /**
+     * Account to use.
+     * Its address must appear in `requiredSigners`.
+     */
+    readonly account: WalletAccount;
+
+    /**
+     * UTF-8 message body, as string.
+     * The wallet must encode this as UTF-8 using the [WHATWG TextEncoder Standard](https://encoding.spec.whatwg.org/#interface-textencoder)
+     */
+    readonly message: string;
+
+    /**
+     * Required signer addresses, 32 bytes each.
+     * The address of an Ed25519 signer is its public key. The address of a {@link SolanaTypedSignerAccount} is the
+     * 32 bytes that its `address` encodes, not its `publicKey`.
+     * The wallet sorts these lexicographically and rejects duplicates internally to produce the
+     * canonical preamble required by the specification.
+     * Must be non-empty and must contain the address of `account`.
+     */
+    readonly requiredSigners: readonly ReadonlyUint8Array[];
+}
+
 /** Output of signing an offchain message. */
 export interface SolanaSignOffchainMessageOutput {
     /**
@@ -92,14 +130,15 @@ export interface SolanaSignOffchainMessageOutput {
     readonly signedOffchainMessage: ReadonlyUint8Array;
 
     /**
-     * Message signature produced.
-     * If the signature type is provided, the signature must be Ed25519.
+     * Message signature produced, in the scheme given by the signature type.
      */
     readonly signature: ReadonlyUint8Array;
 
     /**
      * Optional type of the message signature produced.
      * If not provided, the signature must be Ed25519.
+     * It must be provided, and be the signature scheme of the account, when the account is a
+     * {@link SolanaTypedSignerAccount}.
      */
-    readonly signatureType?: 'ed25519';
+    readonly signatureType?: SolanaSignatureScheme;
 }
