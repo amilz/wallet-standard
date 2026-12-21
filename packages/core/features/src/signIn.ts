@@ -1,5 +1,6 @@
 import type { WalletAccount } from '@wallet-standard/base';
 import type { SolanaSignatureScheme, SolanaTypedSignerAccount } from './signatureScheme.js';
+import type { SolanaOffchainMessageVersion } from './signOffchainMessage.js';
 
 /** Name of the feature. */
 export const SolanaSignIn = 'solana:signIn';
@@ -16,10 +17,13 @@ export type SolanaSignInFeature = {
     };
 };
 
-/** Version of the feature. */
+/**
+ * Version of the feature.
+ * A wallet advertising version 2.0.0 conforms to the [Solana Wallet Standard 2.0 specification](https://github.com/anza-xyz/wallet-standard/blob/master/SPEC.md).
+ */
 // Note: version 1.1.0 adds support for offchain messages, so wallets supporting that version must support the
 // `useOffchainMessage` option in the input of the `signIn` method.
-export type SolanaSignInVersion = '1.0.0' | '1.1.0';
+export type SolanaSignInVersion = '1.0.0' | '1.1.0' | '2.0.0';
 
 /** TODO: docs */
 export type SolanaSignInMethod = (...inputs: readonly SolanaSignInInput[]) => Promise<readonly SolanaSignInOutput[]>;
@@ -101,7 +105,8 @@ export interface SolanaSignInInput {
     /**
      * Optional configuration for using offchain messages.
      * If provided, the wallet must use an offchain message for signing in instead of an onchain message.
-     * Note that only wallets advertising version: 1.1.0 or later of the feature support this option.
+     * Note that only wallets advertising version: 1.1.0 or later of the feature support this option, and only wallets
+     * advertising version: 2.0.0 or later support version 2 offchain messages.
      */
     readonly useOffchainMessage?: OffchainMessageConfig;
 }
@@ -141,10 +146,10 @@ export interface SolanaSignInOutput {
 }
 
 type OffchainMessageConfig = {
-    messageVersion: 1;
+    messageVersion: SolanaOffchainMessageVersion;
 };
 
 type SignedMessageFormat = {
     kind: 'offchainMessage';
-    messageVersion: 1;
+    messageVersion: SolanaOffchainMessageVersion;
 };
