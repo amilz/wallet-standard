@@ -1,5 +1,5 @@
 import type { ReadonlyUint8Array, WalletAccount } from '@wallet-standard/base';
-import type { SolanaSignatureScheme, SolanaTypedSignerAccount } from './signatureScheme.js';
+import type { SolanaSignatureScheme } from './signatureScheme.js';
 
 /** Name of the feature. */
 export const SolanaSignOffchainMessage = 'solana:signOffchainMessage';
@@ -74,7 +74,7 @@ export interface SolanaSignOffchainMessageInputV1 {
     /**
      * Account to use.
      * Its public key must appear in `requiredSigners`.
-     * A {@link SolanaTypedSignerAccount} can't sign a version 1 offchain message.
+     * An account that doesn't sign with Ed25519 can't sign a version 1 offchain message.
      */
     readonly account: WalletAccount;
 
@@ -112,8 +112,8 @@ export interface SolanaSignOffchainMessageInputV2 {
 
     /**
      * Required signer addresses, 32 bytes each.
-     * The address of an Ed25519 signer is its public key. The address of a {@link SolanaTypedSignerAccount} is the
-     * 32 bytes that its `address` encodes, not its `publicKey`.
+     * The address of an Ed25519 signer is its public key. The address of a signer of any other scheme is the 32 bytes
+     * that the `address` of its account encodes, not its `publicKey`.
      * The wallet sorts these lexicographically and rejects duplicates internally to produce the
      * canonical preamble required by the specification.
      * Must be non-empty and must contain the address of `account`.
@@ -137,8 +137,7 @@ export interface SolanaSignOffchainMessageOutput {
     /**
      * Optional type of the message signature produced.
      * If not provided, the signature must be Ed25519.
-     * It must be provided, and be the signature scheme of the account, when the account is a
-     * {@link SolanaTypedSignerAccount}.
+     * It must be provided, and be the signature scheme of the account, when the account doesn't sign with Ed25519.
      */
     readonly signatureType?: SolanaSignatureScheme;
 }

@@ -1,5 +1,5 @@
 import type { WalletAccount } from '@wallet-standard/base';
-import type { SolanaSignatureScheme, SolanaTypedSignerAccount } from './signatureScheme.js';
+import type { SolanaSignatureScheme } from './signatureScheme.js';
 import type { SolanaOffchainMessageVersion } from './signOffchainMessage.js';
 
 /** Name of the feature. */
@@ -133,8 +133,7 @@ export interface SolanaSignInOutput {
     /**
      * Optional type of the message signature produced.
      * If not provided, the signature must be Ed25519.
-     * It must be provided, and be the signature scheme of the account, when the account is a
-     * {@link SolanaTypedSignerAccount}.
+     * It must be provided, and be the signature scheme of the account, when the account doesn't sign with Ed25519.
      */
     readonly signatureType?: SolanaSignatureScheme;
 

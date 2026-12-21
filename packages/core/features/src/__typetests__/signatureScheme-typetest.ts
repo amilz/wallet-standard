@@ -12,15 +12,27 @@ import type { SolanaSignTransactionFeature, SolanaSignTransactionInput } from '.
         ({ account, transaction: new Uint8Array() }) satisfies SolanaSignTransactionInput;
     }
 
-    // Its signature scheme can be ML-DSA-44.
+    const walletAccount = null as unknown as WalletAccount;
+
+    // An Ed25519 account has no bump.
     {
-        'ml-dsa-44' satisfies SolanaTypedSignerAccount['signatureScheme'];
+        ({ ...walletAccount, signatureScheme: 'ed25519' }) satisfies SolanaTypedSignerAccount;
     }
 
-    // Its signature scheme can't be Ed25519.
+    // An ML-DSA-44 account has a bump.
     {
-        // @ts-expect-error An Ed25519 account is a plain `WalletAccount`.
-        'ed25519' satisfies SolanaTypedSignerAccount['signatureScheme'];
+        ({ ...walletAccount, bump: 255, signatureScheme: 'ml-dsa-44' }) satisfies SolanaTypedSignerAccount;
+
+        // @ts-expect-error The bump is required for a scheme other than Ed25519.
+        ({ ...walletAccount, signatureScheme: 'ml-dsa-44' }) satisfies SolanaTypedSignerAccount;
+    }
+
+    // The signature scheme tells whether the account has a bump.
+    {
+        const account = null as unknown as SolanaTypedSignerAccount;
+        if (account.signatureScheme !== 'ed25519') {
+            account.bump satisfies number;
+        }
     }
 }
 

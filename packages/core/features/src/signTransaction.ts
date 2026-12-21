@@ -1,5 +1,5 @@
 import type { IdentifierString, WalletAccount } from '@wallet-standard/base';
-import type { SolanaSignatureScheme, SolanaTypedSignerAccount } from './signatureScheme.js';
+import type { SolanaSignatureScheme } from './signatureScheme.js';
 
 /** Name of the feature. */
 export const SolanaSignTransaction = 'solana:signTransaction';
@@ -78,7 +78,7 @@ export interface SolanaSignTransactionOutput {
      * Signed, serialized transaction, as raw bytes.
      * Returning a transaction rather than signatures allows multisig wallets, program wallets, and other wallets that
      * use meta-transactions to return a modified, signed transaction.
-     * A v2 transaction signed by a {@link SolanaTypedSignerAccount} is larger than the input, because the typed
+     * A v2 transaction signed by an account that doesn't sign with Ed25519 is larger than the input, because the typed
      * signature of the account replaces an Ed25519 typed signature of 64 zero bytes.
      */
     readonly signedTransaction: Uint8Array;
