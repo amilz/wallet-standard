@@ -78,8 +78,8 @@ export interface SolanaSignTransactionOutput {
      * Signed, serialized transaction, as raw bytes.
      * Returning a transaction rather than signatures allows multisig wallets, program wallets, and other wallets that
      * use meta-transactions to return a modified, signed transaction.
-     * A v2 transaction signed by an account that doesn't sign with Ed25519 is larger than the input, because the typed
-     * signature of the account replaces an Ed25519 typed signature of 64 zero bytes.
+     * When the typed signature of an account that doesn't sign with Ed25519 replaces an Ed25519 typed signature of 64
+     * zero bytes, the signed transaction is larger than the input.
      */
     readonly signedTransaction: Uint8Array;
 }

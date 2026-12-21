@@ -32,7 +32,9 @@ export function verifyMessageSignature({
 }
 
 /**
- * TODO: docs
+ * Verify the output of `solana:signMessage` against its input.
+ *
+ * @deprecated `solana:signMessage` is deprecated. Use `solana:signOffchainMessage`.
  */
 export function verifySignMessage(input: SolanaSignMessageInput, output: SolanaSignMessageOutput): boolean {
     const {

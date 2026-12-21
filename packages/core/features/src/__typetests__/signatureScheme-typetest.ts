@@ -45,7 +45,7 @@ import type { SolanaSignTransactionFeature, SolanaSignTransactionInput } from '.
         ({
             signTransaction: feature.signTransaction,
             supportedTransactionVersions: ['legacy', 0, 1, 2],
-            version: '1.0.0',
+            version: '2.0.0',
         }) satisfies SolanaSignTransactionFeature['solana:signTransaction'];
     }
 
@@ -55,7 +55,7 @@ import type { SolanaSignTransactionFeature, SolanaSignTransactionInput } from '.
             signTransaction: feature.signTransaction,
             supportedSignatureSchemes: ['ed25519', 'ml-dsa-44'],
             supportedTransactionVersions: ['legacy', 0, 1, 2],
-            version: '1.0.0',
+            version: '2.0.0',
         }) satisfies SolanaSignTransactionFeature['solana:signTransaction'];
 
         // @ts-expect-error Only the schemes of SIMD-0759 are supported.

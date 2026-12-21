@@ -1,10 +1,18 @@
 import type { WalletAccount } from '@wallet-standard/base';
-import type { SolanaSignatureScheme } from './signatureScheme.js';
 
-/** Name of the feature. */
+/**
+ * Name of the feature.
+ *
+ * @deprecated Use `solana:signOffchainMessage`, which signs messages with accounts of every signature scheme.
+ */
 export const SolanaSignMessage = 'solana:signMessage';
 
-/** TODO: docs */
+/**
+ * `solana:signMessage` is a feature that may be implemented by a {@link "@wallet-standard/base".Wallet} to allow a
+ * dapp to request the wallet to sign arbitrary bytes with an Ed25519 account.
+ *
+ * @deprecated Use `solana:signOffchainMessage`, which signs messages with accounts of every signature scheme.
+ */
 export type SolanaSignMessageFeature = {
     /** Name of the feature. */
     readonly [SolanaSignMessage]: {
@@ -18,16 +26,25 @@ export type SolanaSignMessageFeature = {
 
 /**
  * Version of the feature.
- * A wallet advertising version 2.0.0 conforms to the [Solana Wallet Standard 2.0 specification](https://github.com/anza-xyz/wallet-standard/blob/master/SPEC.md).
+ *
+ * @deprecated Use `solana:signOffchainMessage`, which signs messages with accounts of every signature scheme.
  */
-export type SolanaSignMessageVersion = '2.0.0' | '1.1.0' | '1.0.0';
+export type SolanaSignMessageVersion = '1.1.0' | '1.0.0';
 
-/** TODO: docs */
+/**
+ * Signs one or more messages, returning for each the bytes that were signed along with the signature.
+ *
+ * @deprecated Use `solana:signOffchainMessage`, which signs messages with accounts of every signature scheme.
+ */
 export type SolanaSignMessageMethod = (
     ...inputs: readonly SolanaSignMessageInput[]
 ) => Promise<readonly SolanaSignMessageOutput[]>;
 
-/** Input for signing a message. */
+/**
+ * Input for signing a message.
+ *
+ * @deprecated Use `solana:signOffchainMessage`, which signs messages with accounts of every signature scheme.
+ */
 export interface SolanaSignMessageInput {
     /** Account to use. */
     readonly account: WalletAccount;
@@ -36,7 +53,11 @@ export interface SolanaSignMessageInput {
     readonly message: Uint8Array;
 }
 
-/** Output of signing a message. */
+/**
+ * Output of signing a message.
+ *
+ * @deprecated Use `solana:signOffchainMessage`, which signs messages with accounts of every signature scheme.
+ */
 export interface SolanaSignMessageOutput {
     /**
      * Message bytes that were signed.
@@ -45,14 +66,14 @@ export interface SolanaSignMessageOutput {
     readonly signedMessage: Uint8Array;
 
     /**
-     * Message signature produced, in the scheme given by the signature type.
+     * Message signature produced.
+     * If the signature type is provided, the signature must be Ed25519.
      */
     readonly signature: Uint8Array;
 
     /**
      * Optional type of the message signature produced.
      * If not provided, the signature must be Ed25519.
-     * It must be provided, and be the signature scheme of the account, when the account doesn't sign with Ed25519.
      */
-    readonly signatureType?: SolanaSignatureScheme;
+    readonly signatureType?: 'ed25519';
 }

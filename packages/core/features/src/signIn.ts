@@ -107,6 +107,7 @@ export interface SolanaSignInInput {
      * If provided, the wallet must use an offchain message for signing in instead of an onchain message.
      * Note that only wallets advertising version: 1.1.0 or later of the feature support this option, and only wallets
      * advertising version: 2.0.0 or later support version 2 offchain messages.
+     * An account that doesn't sign with Ed25519 can only sign in with a version 2 offchain message.
      */
     readonly useOffchainMessage?: OffchainMessageConfig;
 }
