@@ -49,7 +49,12 @@ export interface SolanaSignAndSendTransactionInput extends SolanaSignTransaction
 
 /** Output of signing and sending a transaction. */
 export interface SolanaSignAndSendTransactionOutput {
-    /** Transaction signature, as raw bytes. */
+    /**
+     * Key to look the transaction up by, as 64 raw bytes.
+     * For a legacy, v0 or v1 transaction, this is the first signature of the transaction.
+     * For a v2 transaction, this is the 32-byte transaction ID followed by 32 bytes of `0xff`, where the transaction
+     * ID is the message hash defined by [sRFC 19](https://github.com/solana-foundation/SRFCs/discussions/19).
+     */
     readonly signature: Uint8Array;
 }
 

@@ -27,8 +27,15 @@ export type SolanaSignTransactionFeature = {
 /** Version of the feature. */
 export type SolanaSignTransactionVersion = '1.0.0';
 
-/** TODO: docs */
-export type SolanaTransactionVersion = 'legacy' | 0 | 1;
+/**
+ * Transaction format that a wallet can sign.
+ *
+ * - `'legacy'` and `0` are the legacy and v0 formats.
+ * - `1` is the v1 format ([SIMD-0385](https://github.com/solana-foundation/solana-improvement-documents/blob/main/proposals/0385-transaction-v1.md)).
+ * - `2` is the v2 format ([SIMD-0759](https://github.com/solana-foundation/solana-improvement-documents/blob/main/proposals/0759-typed-transaction-signers.md)),
+ *   which is the v1 format with typed signatures.
+ */
+export type SolanaTransactionVersion = 'legacy' | 0 | 1 | 2;
 
 /** TODO: docs */
 export type SolanaSignTransactionMethod = (
