@@ -4,6 +4,8 @@ This repo contains Solana-specific extensions to the [Wallet Standard](https://g
 
 If you have a wallet and want to implement this, please see the [Wallet Standard for Wallets](./WALLET.md) guide.
 
+Version `2.0.0` of the Solana features is specified in the [Solana Wallet Standard 2.0](./SPEC.md) specification.
+
 # [typescript-monorepo](https://github.com/jordansexton/typescript-monorepo)
 
 This is a simple monorepo template with some specific design goals:

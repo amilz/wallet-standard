@@ -24,11 +24,21 @@ export type SolanaSignTransactionFeature = {
     };
 };
 
-/** Version of the feature. */
-export type SolanaSignTransactionVersion = '1.0.0';
+/**
+ * Version of the feature.
+ * A wallet advertising version 2.0.0 conforms to the [Solana Wallet Standard 2.0 specification](https://github.com/anza-xyz/wallet-standard/blob/master/SPEC.md).
+ */
+export type SolanaSignTransactionVersion = '1.0.0' | '2.0.0';
 
-/** TODO: docs */
-export type SolanaTransactionVersion = 'legacy' | 0 | 1;
+/**
+ * Transaction format that a wallet can sign.
+ *
+ * - `'legacy'` and `0` are the legacy and v0 formats.
+ * - `1` is the v1 format ([SIMD-0385](https://github.com/solana-foundation/solana-improvement-documents/blob/main/proposals/0385-transaction-v1.md)).
+ * - `2` is the v2 format ([SIMD-0759](https://github.com/solana-foundation/solana-improvement-documents/blob/main/proposals/0759-typed-transaction-signers.md)),
+ *   which is the v1 format with typed signatures.
+ */
+export type SolanaTransactionVersion = 'legacy' | 0 | 1 | 2;
 
 /** TODO: docs */
 export type SolanaSignTransactionMethod = (
@@ -40,7 +50,11 @@ export interface SolanaSignTransactionInput {
     /** Account to use. */
     readonly account: WalletAccount;
 
-    /** Serialized transaction, as raw bytes. */
+    /**
+     * Serialized transaction, as raw bytes.
+     * In a v2 transaction, a signer that hasn't signed yet has an Ed25519 typed signature of 64 zero bytes, whatever
+     * its signature scheme.
+     */
     readonly transaction: Uint8Array;
 
     /** Chain to use. */
@@ -56,6 +70,8 @@ export interface SolanaSignTransactionOutput {
      * Signed, serialized transaction, as raw bytes.
      * Returning a transaction rather than signatures allows multisig wallets, program wallets, and other wallets that
      * use meta-transactions to return a modified, signed transaction.
+     * When the typed signature of an account that doesn't sign with Ed25519 replaces an Ed25519 typed signature of 64
+     * zero bytes, the signed transaction is larger than the input.
      */
     readonly signedTransaction: Uint8Array;
 }

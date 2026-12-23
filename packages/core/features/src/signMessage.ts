@@ -1,9 +1,18 @@
 import type { WalletAccount } from '@wallet-standard/base';
 
-/** Name of the feature. */
+/**
+ * Name of the feature.
+ *
+ * @deprecated Use `solana:signOffchainMessage`, which signs messages with accounts of every signature scheme.
+ */
 export const SolanaSignMessage = 'solana:signMessage';
 
-/** TODO: docs */
+/**
+ * `solana:signMessage` is a feature that may be implemented by a {@link "@wallet-standard/base".Wallet} to allow a
+ * dapp to request the wallet to sign arbitrary bytes with an Ed25519 account.
+ *
+ * @deprecated Use `solana:signOffchainMessage`, which signs messages with accounts of every signature scheme.
+ */
 export type SolanaSignMessageFeature = {
     /** Name of the feature. */
     readonly [SolanaSignMessage]: {
@@ -15,15 +24,27 @@ export type SolanaSignMessageFeature = {
     };
 };
 
-/** Version of the feature. */
+/**
+ * Version of the feature.
+ *
+ * @deprecated Use `solana:signOffchainMessage`, which signs messages with accounts of every signature scheme.
+ */
 export type SolanaSignMessageVersion = '1.1.0' | '1.0.0';
 
-/** TODO: docs */
+/**
+ * Signs one or more messages, returning for each the bytes that were signed along with the signature.
+ *
+ * @deprecated Use `solana:signOffchainMessage`, which signs messages with accounts of every signature scheme.
+ */
 export type SolanaSignMessageMethod = (
     ...inputs: readonly SolanaSignMessageInput[]
 ) => Promise<readonly SolanaSignMessageOutput[]>;
 
-/** Input for signing a message. */
+/**
+ * Input for signing a message.
+ *
+ * @deprecated Use `solana:signOffchainMessage`, which signs messages with accounts of every signature scheme.
+ */
 export interface SolanaSignMessageInput {
     /** Account to use. */
     readonly account: WalletAccount;
@@ -32,7 +53,11 @@ export interface SolanaSignMessageInput {
     readonly message: Uint8Array;
 }
 
-/** Output of signing a message. */
+/**
+ * Output of signing a message.
+ *
+ * @deprecated Use `solana:signOffchainMessage`, which signs messages with accounts of every signature scheme.
+ */
 export interface SolanaSignMessageOutput {
     /**
      * Message bytes that were signed.

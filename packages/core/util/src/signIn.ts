@@ -1,44 +1,65 @@
-import type { SolanaSignInInput, SolanaSignInOutput } from '@solana/wallet-standard-features';
+import { getAddressEncoder, isAddress } from '@solana/addresses';
+import type { SolanaSignInInput, SolanaSignInOutput, SolanaTypedSigner } from '@solana/wallet-standard-features';
 import { verifyMessageSignature } from './signMessage.js';
-import { addressMatchesPublicKey, arraysEqual, copyBytes } from './util.js';
+import { getOffchainMessageContent, verifyOffchainSignature } from './signOffchainMessage.js';
+import { addressMatchesPublicKey, arraysEqual, bytesEqual, copyBytes } from './util.js';
 
 /**
- * TODO: docs
+ * Verify a SIWS response against the requested fields and signing format.
+ * Pass the account's typed signer when it lists `solana:typedSigner`.
+ * Applications should supply the expected domain and enforce nonce and time constraints.
  */
-export function verifySignIn(input: SolanaSignInInput, output: SolanaSignInOutput): boolean {
-    // Read each value from the wallet once, and copy the bytes, so the values that are checked are the values that are
-    // verified.
-    const {
-        signedMessage,
-        signature,
-        account: { address, publicKey },
-    } = output;
-    const publicKeyBytes = copyBytes(publicKey);
-    const signedMessageBytes = copyBytes(signedMessage);
-    if (!publicKeyBytes || !signedMessageBytes) return false;
-    if (!addressMatchesPublicKey(address, publicKeyBytes)) return false;
-    const text = deriveSignInMessageTextForAccount(input, address, signedMessageBytes);
+export function verifySignIn(
+    input: SolanaSignInInput,
+    output: SolanaSignInOutput,
+    typedSigner?: SolanaTypedSigner
+): boolean {
+    const { account, signedMessage, signedMessageFormat, signature, signatureType } = output;
+    const { address, publicKey, features } = account;
+    const signed = copyBytes(signedMessage);
+    if (!signed) return false;
+
+    const config = input.useOffchainMessage;
+    if (config !== undefined) {
+        const version = config?.messageVersion;
+        if (version !== 1 && version !== 2) return false;
+        if (signedMessageFormat === undefined) {
+            if (version === 2) return false;
+        } else if (signedMessageFormat?.kind !== 'offchainMessage' || signedMessageFormat.messageVersion !== version) {
+            return false;
+        }
+        const text = deriveSignInMessageTextForAccount(input, address, signed);
+        return (
+            !!text &&
+            verifyOffchainSignature({ address, publicKey, features }, signed, { signature, signatureType }, typedSigner)
+        );
+    }
+
+    // Only legacy Ed25519 requests may be satisfied by a raw SIWS signature.
+    if (signedMessageFormat !== undefined || (signatureType !== undefined && signatureType !== 'ed25519')) return false;
+    const key = copyBytes(publicKey);
+    if (!key || !addressMatchesPublicKey(address, key)) return false;
+    const text = deriveSignInMessageTextForAccount(input, address, signed);
     if (!text) return false;
     return verifyMessageSignature({
         message: new TextEncoder().encode(text),
-        signedMessage: signedMessageBytes,
+        signedMessage: signed,
         signature,
-        publicKey: publicKeyBytes,
+        publicKey: key,
     });
 }
 
-/**
- * TODO: docs
- */
+/** Derive the signed bytes, including the offchain preamble when requested, without verifying the signature. */
 export function deriveSignInMessage(input: SolanaSignInInput, output: SolanaSignInOutput): Uint8Array | null {
-    const text = deriveSignInMessageText(input, output);
+    const signed = copyBytes(output.signedMessage);
+    if (!signed) return null;
+    const text = deriveSignInMessageTextForAccount(input, output.account.address, signed);
     if (!text) return null;
-    return new TextEncoder().encode(text);
+    if (!input.useOffchainMessage) return new TextEncoder().encode(text);
+    return signed;
 }
 
-/**
- * TODO: docs
- */
+/** Derive the SIWS text without the offchain preamble or signature verification. */
 export function deriveSignInMessageText(input: SolanaSignInInput, output: SolanaSignInOutput): string | null {
     return deriveSignInMessageTextForAccount(input, output.account.address, output.signedMessage);
 }
@@ -48,11 +69,23 @@ function deriveSignInMessageTextForAccount(
     accountAddress: string,
     signedMessage: Uint8Array
 ): string | null {
-    const parsed = parseSignInMessage(signedMessage);
+    let content = signedMessage;
+    if (input.useOffchainMessage !== undefined) {
+        if (typeof accountAddress !== 'string' || !isAddress(accountAddress)) return null;
+        const body = getOffchainMessageContent(
+            signedMessage,
+            input.useOffchainMessage?.messageVersion,
+            accountAddress,
+            [getAddressEncoder().encode(accountAddress)]
+        );
+        if (!body) return null;
+        content = body;
+    }
+    const parsed = parseSignInMessage(content);
     if (!parsed) return null;
 
-    if (input.domain && input.domain !== parsed.domain) return null;
-    if (input.address && input.address !== parsed.address) return null;
+    if (input.domain !== undefined && input.domain !== parsed.domain) return null;
+    if (input.address !== undefined && input.address !== parsed.address) return null;
     if (accountAddress !== parsed.address) return null;
     if (input.statement !== parsed.statement) return null;
     if (input.uri !== parsed.uri) return null;
@@ -68,7 +101,9 @@ function deriveSignInMessageTextForAccount(
         if (!arraysEqual(input.resources, parsed.resources)) return null;
     } else if (parsed.resources) return null;
 
-    return createSignInMessageText(parsed);
+    const text = createSignInMessageText(parsed);
+    if (input.useOffchainMessage && !bytesEqual(content, new TextEncoder().encode(text))) return null;
+    return text;
 }
 
 /**
@@ -85,7 +120,6 @@ export function parseSignInMessage(message: Uint8Array): SolanaSignInInputWithRe
     return parseSignInMessageText(text);
 }
 
-// TODO: implement https://github.com/solana-labs/solana/blob/master/docs/src/proposals/off-chain-message-signing.md
 const DOMAIN = '(?<domain>[^\\n]+?) wants you to sign in with your Solana account:\\n';
 const ADDRESS = '(?<address>[^\\n]+)(?:\\n|$)';
 const STATEMENT = '(?:\\n(?<statement>[\\S\\s]*?)(?:\\n|$))??';

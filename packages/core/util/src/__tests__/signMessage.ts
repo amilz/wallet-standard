@@ -34,6 +34,7 @@ describe('verifySignMessage()', () => {
     it('rejects an invalid signature', () => {
         const [input, output] = signMessage();
         expect(verifySignMessage(input, { ...output, signature: new Uint8Array(64) })).toBe(false);
+        expect(verifySignMessage(input, { ...output, signature: output.signature.slice(1) })).toBe(false);
     });
 
     it('rejects a small-order public key', () => {

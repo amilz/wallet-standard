@@ -29,8 +29,11 @@ export type SolanaSignAndSendAllTransactionsFeature = {
     };
 };
 
-/** Version of the feature. */
-export type SolanaSignAndSendAllTransactionsVersion = '1.0.0';
+/**
+ * Version of the feature.
+ * A wallet advertising version 2.0.0 conforms to the [Solana Wallet Standard 2.0 specification](https://github.com/anza-xyz/wallet-standard/blob/master/SPEC.md).
+ */
+export type SolanaSignAndSendAllTransactionsVersion = '1.0.0' | '2.0.0';
 
 /** TODO: docs */
 export type SolanaSignAndSendAllTransactionsMethod = (

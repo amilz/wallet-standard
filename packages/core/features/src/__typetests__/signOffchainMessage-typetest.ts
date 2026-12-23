@@ -5,6 +5,7 @@ import type {
     SolanaSignOffchainMessageFeature,
     SolanaSignOffchainMessageInput,
     SolanaSignOffchainMessageInputV1,
+    SolanaSignOffchainMessageInputV2,
     SolanaSignOffchainMessageMethod,
     SolanaSignOffchainMessageOutput,
     SolanaSignOffchainMessageVersion,
@@ -14,10 +15,45 @@ const account = null as unknown as WalletAccount;
 
 // [DESCRIBE] `SolanaSignOffchainMessageInput`
 {
-    // The only input variant is currently the version 1 input.
+    // It is either a version 1 or a version 2 input.
     {
         const input = null as unknown as SolanaSignOffchainMessageInput;
-        input satisfies SolanaSignOffchainMessageInputV1;
+        input satisfies SolanaSignOffchainMessageInputV1 | SolanaSignOffchainMessageInputV2;
+    }
+
+    // The `messageVersion` discriminates the input.
+    {
+        const input = null as unknown as SolanaSignOffchainMessageInput;
+        if (input.messageVersion === 2) {
+            input satisfies SolanaSignOffchainMessageInputV2;
+        } else {
+            input satisfies SolanaSignOffchainMessageInputV1;
+        }
+    }
+}
+
+// [DESCRIBE] `SolanaSignOffchainMessageInputV2`
+{
+    // A fully specified version 2 input satisfies the type.
+    {
+        ({
+            account,
+            message: 'Hello, world!',
+            messageVersion: 2,
+            requiredSigners: [new Uint8Array(32)],
+        }) satisfies SolanaSignOffchainMessageInputV2;
+    }
+
+    // The `messageVersion` must be exactly `2`.
+    {
+        // @ts-expect-error Version 1 is not the version of a version 2 input.
+        1 satisfies SolanaSignOffchainMessageInputV2['messageVersion'];
+    }
+
+    // It rejects signers that are not byte arrays.
+    {
+        // @ts-expect-error An encoded address is not the bytes of an address.
+        const requiredSigners: SolanaSignOffchainMessageInputV2['requiredSigners'] = [account.address];
     }
 }
 
@@ -27,7 +63,7 @@ const account = null as unknown as WalletAccount;
     {
         ({
             account,
-            message: "",
+            message: '',
             messageVersion: 1,
             requiredSigners: [new Uint8Array()],
         }) satisfies SolanaSignOffchainMessageInputV1;
@@ -48,7 +84,7 @@ const account = null as unknown as WalletAccount;
     {
         ({
             account,
-            message: "",
+            message: '',
             messageVersion: 1,
             requiredSigners: [account.publicKey],
         }) satisfies SolanaSignOffchainMessageInputV1;
@@ -86,7 +122,7 @@ const account = null as unknown as WalletAccount;
         }) satisfies SolanaSignOffchainMessageOutput;
     }
 
-    // `signatureType`, when present, must be `'ed25519'`.
+    // `signatureType`, when present, must be a Solana signature scheme.
     {
         ({
             signature: new Uint8Array(),
@@ -96,7 +132,13 @@ const account = null as unknown as WalletAccount;
 
         ({
             signature: new Uint8Array(),
-            // @ts-expect-error Only `'ed25519'` is a supported signature type.
+            signatureType: 'ml-dsa-44',
+            signedOffchainMessage: new Uint8Array(),
+        }) satisfies SolanaSignOffchainMessageOutput;
+
+        ({
+            signature: new Uint8Array(),
+            // @ts-expect-error `'secp256k1'` is not a Solana signature scheme.
             signatureType: 'secp256k1',
             signedOffchainMessage: new Uint8Array(),
         }) satisfies SolanaSignOffchainMessageOutput;
@@ -137,19 +179,21 @@ const account = null as unknown as WalletAccount;
 
 // [DESCRIBE] `SolanaSignOffchainMessageVersion`
 {
-    // The current feature API version is `'1.0.0'`.
+    // The feature API versions are `'1.0.0'` and `'2.0.0'`.
     {
         '1.0.0' satisfies SolanaSignOffchainMessageVersion;
-        // @ts-expect-error `'2.0.0'` is not a supported feature API version.
         '2.0.0' satisfies SolanaSignOffchainMessageVersion;
+        // @ts-expect-error `'3.0.0'` is not a supported feature API version.
+        '3.0.0' satisfies SolanaSignOffchainMessageVersion;
     }
 }
 
 // [DESCRIBE] `SolanaOffchainMessageVersion`
 {
-    // The only supported offchain message specification version is `1`.
+    // The supported offchain message specification versions are `1` and `2`.
     {
         1 satisfies SolanaOffchainMessageVersion;
+        2 satisfies SolanaOffchainMessageVersion;
         // @ts-expect-error `0` is not a supported offchain message specification version.
         0 satisfies SolanaOffchainMessageVersion;
     }
