@@ -1,5 +1,4 @@
 import type { IdentifierString, WalletAccount } from '@wallet-standard/base';
-import type { SolanaSignatureScheme } from './signatureScheme.js';
 
 /** Name of the feature. */
 export const SolanaSignTransaction = 'solana:signTransaction';
@@ -13,13 +12,6 @@ export type SolanaSignTransactionFeature = {
 
         /** TODO: docs */
         readonly supportedTransactionVersions: readonly SolanaTransactionVersion[];
-
-        /**
-         * Signature schemes of the accounts that this wallet can sign transactions with.
-         * If not provided, the wallet can only sign with Ed25519 accounts.
-         * A wallet advertising version 2.0.0 of the feature must provide it.
-         */
-        readonly supportedSignatureSchemes?: readonly SolanaSignatureScheme[];
 
         /**
          * Sign transactions using the account's secret key.

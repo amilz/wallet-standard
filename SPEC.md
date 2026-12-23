@@ -26,6 +26,8 @@ A wallet that advertises an earlier version of a feature is not bound by this do
 
 Two sets of rules bind a wallet that advertises version `2.0.0` of any feature, whichever feature that is: the rules for [accounts](#accounts) and the rules for [`solana:signMessage`](#solanasignmessage).
 
+This document also specifies version `1.0.0` of `solana:typedSigner`, a feature that is new in it.
+
 ## Signature schemes
 
 | `SolanaSignatureScheme` | SIMD-0759 scheme | Public key | Signature | Address |
@@ -50,15 +52,33 @@ A wallet MUST only sign two kinds of bytes with an ML-DSA-44 key: the message of
 
 A typed signer is a signer with a signature scheme, as SIMD-0759 defines it. Ed25519 is one of the schemes, and an Ed25519 account can sign a transaction of any version, v2 included.
 
-`SolanaTypedSignerAccount` is a `WalletAccount` that states its scheme in `signatureScheme`, and has a `bump` when the scheme is not Ed25519.
+A wallet describes its accounts as typed signers with the `solana:typedSigner` feature. The feature, not the account, carries the scheme and the bump, so that they reach the app even through libraries that copy only the known properties of a `WalletAccount`. The `features` of an account are one of those properties.
 
-- A wallet MUST set `signatureScheme` on an account of any scheme other than Ed25519.
-- A wallet SHOULD set `signatureScheme` to `'ed25519'` on an Ed25519 account.
-- An app MUST treat an account without a `signatureScheme` as an Ed25519 account only if its `publicKey` is 32 bytes and encodes to its `address`. Any other account without a `signatureScheme` has lost its properties on the way to the app, and the app MUST NOT use it.
+### `solana:typedSigner`
+
+```ts
+{
+    version: '1.0.0';
+    supportedSignatureSchemes: readonly SolanaSignatureScheme[];
+    getTypedSigner(address: string): SolanaTypedSigner | undefined;
+}
+```
+
+`SolanaTypedSigner` has the `signatureScheme`, `address` and `publicKey` of the signer, and a `bump` when the scheme is not Ed25519.
+
+- A wallet MUST provide `solana:typedSigner` and list it in the `features` of every account of a scheme other than Ed25519.
+- A wallet SHOULD list it in the `features` of every Ed25519 account.
+- `supportedSignatureSchemes` MUST include the scheme of every account of the wallet that lists the feature.
+- `getTypedSigner` MUST return synchronously. For the `address` of an account that lists the feature, it MUST return the typed signer of that account, whose `address` is the `address` of the account and whose `publicKey` has the bytes of the `publicKey` of the account. For any other address, it MUST return `undefined`.
+
+An app reads the typed signer of an account that lists `solana:typedSigner` from the `solana:typedSigner` feature of the wallet of the account, by the `address` of the account. The app looks it up by address because a library can hand the app a copy of the account.
+
+- An app MUST NOT use an account that lists `solana:typedSigner` when `getTypedSigner` returns `undefined` for its address, or returns a typed signer whose `address` or `publicKey` isn't the one of the account.
+- An app MUST treat an account that doesn't list `solana:typedSigner` as an Ed25519 account only if its `publicKey` is 32 bytes and encodes to its `address`. The app MUST NOT use any other account that doesn't list it.
 
 ### Ed25519 accounts
 
-The `publicKey` of an Ed25519 account is 32 bytes and its `address` is the base58 encoding of its `publicKey`, unchanged from earlier versions. It has no `bump`.
+The `publicKey` of an Ed25519 account is 32 bytes and its `address` is the base58 encoding of its `publicKey`, unchanged from earlier versions. Its typed signer has no `bump`.
 
 ### ML-DSA-44 accounts
 
@@ -66,7 +86,13 @@ The `publicKey` of an Ed25519 account is 32 bytes and its `address` is the base5
 | --- | --- |
 | `address` | Base58 encoding of the 32-byte typed signer address |
 | `publicKey` | The 1,312-byte public key, in the encoding of FIPS 204 |
+| `features` | Includes `solana:typedSigner` |
+
+| Property of the typed signer | Value |
+| --- | --- |
 | `signatureScheme` | `'ml-dsa-44'` |
+| `address` | The `address` of the account |
+| `publicKey` | The `publicKey` of the account |
 | `bump` | Bump used to derive the address, an integer from 0 to 255 |
 
 The typed signer address is the one that SIMD-0759 defines for schemes other than Ed25519:
@@ -91,7 +117,7 @@ where `||` is byte concatenation and:
 
 The address MUST be off-curve. An address is on-curve if and only if its 32 bytes decompress as a compressed Edwards-Y point, which is the check that rejects a program derived address. The order of the point plays no part in it.
 
-- A wallet MUST only expose an ML-DSA-44 account whose `address`, `publicKey` and `bump` satisfy this derivation, with an address that is off-curve.
+- A wallet MUST only expose an ML-DSA-44 account whose `address`, `publicKey` and typed signer `bump` satisfy this derivation, with an address that is off-curve.
 - A wallet SHOULD use the canonical bump: the first bump, counting down from 255 to 0, that yields an off-curve address.
 - An app MUST accept any bump for which the derivation yields the address of the account. It MUST NOT require the canonical bump.
 - A wallet MUST advertise version `2.0.0` of every feature specified by this document that an ML-DSA-44 account lists in its `features`.
@@ -102,7 +128,7 @@ xi = sha256("solana-ml-dsa-44-key-derive-v1" || seed)
 (public_key, private_key) = ML-DSA.KeyGen_internal(xi)
 ```
 
-An app MUST NOT derive the address of an account from its `publicKey`, or its `publicKey` from its address, without checking `signatureScheme`.
+An app MUST NOT derive the address of an account from its `publicKey`, or its `publicKey` from its address, without knowing its scheme.
 
 ## Transactions
 
@@ -111,7 +137,6 @@ This section applies to `solana:signTransaction`, `solana:signAndSendTransaction
 ### Advertising
 
 - `supportedTransactionVersions` MUST include `2`.
-- `supportedSignatureSchemes` MUST be provided, and MUST include the scheme of every account of the wallet that lists the feature.
 
 ### Input
 
@@ -151,7 +176,7 @@ The transaction ID of a v2 transaction is the message hash of sRFC 19, `BLAKE3("
 `solana:signOffchainMessage` is the feature that signs messages for accounts of every scheme. An ML-DSA-44 account signs a message only as a version 2 offchain message.
 
 - A wallet MUST provide `signatureType` in every output of `solana:signIn` and `solana:signOffchainMessage`, set to the scheme of the account that signed. An app MUST reject an output whose `signatureType` isn't the scheme of the account.
-- `signature` is the signature alone: 64 bytes for Ed25519 and 2,420 bytes for ML-DSA-44. The public key and bump of an ML-DSA-44 signer are not part of it. An app reads them from the account.
+- `signature` is the signature alone: 64 bytes for Ed25519 and 2,420 bytes for ML-DSA-44. The public key and bump of an ML-DSA-44 signer are not part of it. An app reads them from the typed signer of the account.
 
 ### `solana:signMessage`
 
@@ -260,7 +285,7 @@ A signature is verified for one signer. The verifier needs:
 - the scheme of the signer, and for an ML-DSA-44 signer its bump and public key;
 - the signature.
 
-An app reads the address, scheme, bump and public key from the account that it asked to sign. The verifier:
+An app reads the address, scheme, bump and public key from the typed signer of the account that it asked to sign. The verifier:
 
 1. MUST decode the message as [Decoding](#decoding) describes, and MUST check that it is, byte for byte, the message it expects. An app builds the message it expects from the content and the signer addresses that it asked for.
 2. MUST check that the address of the signer is one of the signer addresses of the message.
@@ -322,7 +347,7 @@ The ML-DSA-44 key is derived from its seed as SIMD-0759 recommends. Its signatur
 ## Open questions
 
 - **Connecting.** `standard:connect` has no way for an app to say that it understands ML-DSA-44 accounts. An app that predates this document will receive an account that it can't build a transaction for.
-- **Account properties.** Libraries that copy the known properties of a `WalletAccount` drop `signatureScheme` and `bump`.
+- **Typed signer lookup.** An app needs the wallet of an account to read its typed signer. Code that receives an account without its wallet can tell that the account is a typed signer, but can't read its scheme or bump.
 - **Key derivation.** SIMD-0759 derives an ML-DSA-44 key from a 32-byte seed, and doesn't say where a wallet gets that seed from a recovery phrase. Two wallets restore the same address only if they agree.
 - **Envelope.** An envelope for version 2 offchain messages has to carry signatures of different lengths, with the bump and public key of ML-DSA-44 signers. A candidate is a signature count, then one typed signature of SIMD-0759 for each signer address in order, then the message. A decoder has to tell it from the envelope of sRFC 38, which starts with a signature count too.
 - **Co-signers on earlier versions.** A version 2 message with several signers needs every wallet that signs to advertise version `2.0.0` of `solana:signOffchainMessage`. An Ed25519 signer whose wallet doesn't can't take part.
