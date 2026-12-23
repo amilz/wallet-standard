@@ -3,7 +3,9 @@ import type { SolanaSignMessageInput, SolanaSignMessageOutput } from '@solana/wa
 import { addressMatchesPublicKey, bytesEqual, copyBytes } from './util.js';
 
 /**
- * TODO: docs
+ * Verify an Ed25519 signature over the exact bytes requested.
+ *
+ * @deprecated For offchain messages use `verifySignOffchainMessage`.
  */
 export function verifyMessageSignature({
     message,
@@ -16,7 +18,6 @@ export function verifyMessageSignature({
     signature: Uint8Array;
     publicKey: Uint8Array;
 }): boolean {
-    // TODO: implement https://github.com/solana-labs/solana/blob/master/docs/src/proposals/off-chain-message-signing.md
     // Copy the bytes so the message that's compared is the message that's verified.
     const messageBytes = copyBytes(message);
     const signedMessageBytes = copyBytes(signedMessage);
@@ -24,6 +25,8 @@ export function verifyMessageSignature({
     const publicKeyBytes = copyBytes(publicKey);
     if (!messageBytes || !signedMessageBytes || !signatureBytes || !publicKeyBytes) return false;
     return (
+        publicKeyBytes.length === 32 &&
+        signatureBytes.length === 64 &&
         bytesEqual(messageBytes, signedMessageBytes) &&
         // Use strict RFC 8032 verification. The default (ZIP 215) accepts small-order public keys, for which a fixed
         // signature is valid for any message.
@@ -34,7 +37,7 @@ export function verifyMessageSignature({
 /**
  * Verify the output of `solana:signMessage` against its input.
  *
- * @deprecated `solana:signMessage` is deprecated. Use `solana:signOffchainMessage`.
+ * @deprecated Use `verifySignOffchainMessage` with `solana:signOffchainMessage`.
  */
 export function verifySignMessage(input: SolanaSignMessageInput, output: SolanaSignMessageOutput): boolean {
     const {

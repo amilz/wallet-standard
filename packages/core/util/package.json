@@ -13,7 +13,7 @@
         "LICENSE"
     ],
     "engines": {
-        "node": ">=22"
+        "node": ">=22.12.0"
     },
     "type": "module",
     "sideEffects": false,
@@ -28,10 +28,12 @@
     "scripts": {
         "clean": "shx mkdir -p lib && shx rm -rf lib",
         "package": "shx mkdir -p lib/cjs && shx echo '{ \"type\": \"commonjs\" }' > lib/cjs/package.json",
-        "test": "jest"
+        "test": "node --experimental-vm-modules ./node_modules/jest/bin/jest.js"
     },
     "dependencies": {
         "@noble/curves": "^1.8.2",
+        "@noble/hashes": "2.5.0",
+        "@noble/post-quantum": "0.8.0",
         "@solana/addresses": "^8.4.0",
         "@solana/wallet-standard-chains": "workspace:^",
         "@solana/wallet-standard-features": "workspace:^"

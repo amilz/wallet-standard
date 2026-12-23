@@ -2,7 +2,7 @@
 
 Status: draft for discussion.
 
-This document specifies version `2.0.0` of the Solana features of the Wallet Standard. Version `2.0.0` adds signers that don't use Ed25519, starting with ML-DSA-44, to transactions, sign-in and offchain messages. It deprecates `solana:signMessage`, which has no version `2.0.0`.
+This document specifies version `2.0.0` of the Solana features of the Wallet Standard. Version `2.0.0` adds signers that don't use Ed25519, starting with ML-DSA-44, to transactions, sign-in and offchain messages. It deprecates `solana:signMessage` and raw Sign In With Solana (SIWS). Version `2.0.0` uses offchain messages for both message signing and sign-in.
 
 The key words "MUST", "MUST NOT", "SHOULD", "SHOULD NOT" and "MAY" are to be interpreted as described in [RFC 2119](https://www.ietf.org/rfc/rfc2119.txt) and [RFC 8174](https://www.ietf.org/rfc/rfc8174.txt).
 
@@ -188,26 +188,30 @@ A wallet that advertises version `2.0.0` of any feature:
 - MAY keep offering an earlier version of it for Ed25519 accounts.
 - MUST reject a `solana:signMessage` input whose `message` starts with the 16-byte signing domain of offchain messages, or parses as the message of a transaction of any version. An app asks for those signatures through `solana:signOffchainMessage` and the transaction features, where the wallet applies the rules of this document to what it signs.
 
-An app SHOULD use `solana:signOffchainMessage` instead.
+An app SHOULD use `solana:signOffchainMessage` instead. Its UTF-8 body and standard preamble let a hardware wallet recognize the request and apply its own display and signing limits.
 
 ### `solana:signIn`
+
+Signing raw SIWS text without an offchain preamble is deprecated. This includes all sign-ins with version `1.0.0` and requests that omit `useOffchainMessage` with version `1.1.0`.
+
+Apps SHOULD use `solana:signIn` with `useOffchainMessage: { messageVersion: 1 }` on version `1.1.0` wallets. Version `2.0.0` wallets MUST reject a sign-in request without `useOffchainMessage`. An app MUST NOT fall back to raw SIWS when it requested an offchain message.
 
 The address in the sign-in message is the `address` of the account, which for an ML-DSA-44 account is its typed signer address.
 
 A wallet MUST reject an input whose `domain` isn't the domain of the app that makes the request.
 
-When the input has `useOffchainMessage`, the wallet builds an offchain message of the requested `messageVersion` whose content is the sign-in message and whose only required signer is the account, and returns it as `signedMessage`.
+The wallet MUST build an offchain message of the requested `messageVersion` whose content is the sign-in message and whose only required signer is the account, and return it as `signedMessage`.
 
 - A wallet MUST support `messageVersion` `1` and `2`.
-- A wallet that signs an offchain message MUST set `signedMessageFormat` to `{ kind: 'offchainMessage', messageVersion }` in the output.
-- When the account is an ML-DSA-44 account, a wallet MUST reject an input that has no `useOffchainMessage`, or that requests `messageVersion` `1`.
+- A wallet MUST set `signedMessageFormat` to `{ kind: 'offchainMessage', messageVersion }` in the output.
+- When the account is an ML-DSA-44 account, a wallet MUST reject an input that requests `messageVersion` `1`.
 - When the input has no `address` and the wallet chooses the account, it MUST choose one that can sign the requested format, and reject the input only if it has none.
 - An app SHOULD request `messageVersion` `2`, which an account of either scheme can sign.
 
-To verify an output that was signed as a version 2 offchain message, an app:
+To verify a sign-in, an app MUST check that `signedMessageFormat` matches the requested offchain message version. The following checks apply to both versions.
 
-1. MUST check that the only signer address of `signedMessage` is the address of `account`, and verify `signature` for that account as [Verification](#verification) describes.
-2. MUST parse the content of `signedMessage` as a sign-in message, and check that its address is the `address` of `account` and that its other fields are the ones the app asked for.
+1. The app MUST check that the version byte matches the request, that the only signer address of `signedMessage` is the address of `account`, and that the signature verifies for that account under [sRFC 38](https://github.com/solana-foundation/SRFCs/discussions/3) for version 1 or [Verification](#verification) for version 2.
+2. The app MUST parse the content of `signedMessage` as a sign-in message, and check that its address is the `address` of `account` and that its other fields are the ones the app asked for.
 
 ### `solana:signOffchainMessage`
 
@@ -302,6 +306,24 @@ The envelope of sRFC 38 holds one 64-byte signature per signer and can't hold th
 
 A verifier that didn't ask for the signatures, such as a server that verifies a sign-in or a co-signer on another device, has no account to read. Whoever hands it the message has to hand it, for each signer, the scheme and the signature, and for an ML-DSA-44 signer the bump and public key.
 
+## Verification helpers
+
+`@solana/wallet-standard-util` exports `verifySignOffchainMessage` and `verifySignIn`. Both accept the original request, the wallet response and the typed signer for the signing account. Omit the third argument for an account that does not list `solana:typedSigner`.
+
+```ts
+import { verifySignOffchainMessage } from '@solana/wallet-standard-util';
+
+const { account } = input;
+const signer = account.features.includes('solana:typedSigner')
+    ? wallet.features['solana:typedSigner']?.getTypedSigner(account.address)
+    : undefined;
+const valid = verifySignOffchainMessage(input, output, signer);
+```
+
+This verifies one signature. For multiple signers, check one output per required address against the same message and signer set. For sign-in, use `verifySignIn(input, output, signer)` with the signer for `output.account`. Supply the expected domain and nonce, check the time limits and consume the nonce after a successful sign-in.
+
+The helpers accept missing signature and format metadata for version 1 messages to support earlier wallets. When requesting a version 1 message through a version `2.0.0` feature, the app must also check that the wallet supplied the required metadata.
+
 ## Test vectors
 
 ### Typed signer address
@@ -352,5 +374,4 @@ The ML-DSA-44 key is derived from its seed as SIMD-0759 recommends. Its signatur
 - **Envelope.** An envelope for version 2 offchain messages has to carry signatures of different lengths, with the bump and public key of ML-DSA-44 signers. A candidate is a signature count, then one typed signature of SIMD-0759 for each signer address in order, then the message. A decoder has to tell it from the envelope of sRFC 38, which starts with a signature count too.
 - **Co-signers on earlier versions.** A version 2 message with several signers needs every wallet that signs to advertise version `2.0.0` of `solana:signOffchainMessage`. An Ed25519 signer whose wallet doesn't can't take part.
 - **Sign-in and plain messages.** The rule that keeps an offchain message from standing in for a sign-in depends on the wallet recognizing the first line of a sign-in message. A marker in the offchain message that only `solana:signIn` produces would not.
-- **Verification helpers.** `@solana/wallet-standard-util` doesn't verify offchain messages. Its `verifySignIn` returns false for a sign-in signed as an offchain message of either version.
 - **Transaction IDs.** sRFC 19 and RPC proposal 0067 are not final. Two experimental SDK branches disagree on the form: Kit returns the 64-byte lookup key that this document uses, and web3.js returns the 32-byte ID.

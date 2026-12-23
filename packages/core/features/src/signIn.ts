@@ -5,28 +5,51 @@ import type { SolanaOffchainMessageVersion } from './signOffchainMessage.js';
 /** Name of the feature. */
 export const SolanaSignIn = 'solana:signIn';
 
-/** TODO: docs */
+/** Sign In With Solana (SIWS). Version 2 signs the SIWS text as an offchain message. */
 export type SolanaSignInFeature = {
-    /** Name of the feature. */
-    readonly [SolanaSignIn]: {
-        /** Version of the feature API. */
-        readonly version: SolanaSignInVersion;
-
-        /** Sign In With Solana (based on https://eips.ethereum.org/EIPS/eip-4361 and https://github.com/ChainAgnostic/CAIPs/blob/master/CAIPs/caip-122.md). */
-        readonly signIn: SolanaSignInMethod;
-    };
+    readonly [SolanaSignIn]:
+        | {
+              readonly version: '2.0.0';
+              readonly signIn: SolanaSignInMethodV2;
+          }
+        | {
+              readonly version: '1.1.0';
+              readonly signIn: SolanaSignInMethod;
+          }
+        | {
+              readonly version: '1.0.0';
+              /** @deprecated Raw SIWS only. Use offchain signing with version 1.1.0 or later. */
+              readonly signIn: (...inputs: readonly RawSignInInput[]) => Promise<readonly SolanaSignInOutput[]>;
+          };
 };
 
-/**
- * Version of the feature.
- * A wallet advertising version 2.0.0 conforms to the [Solana Wallet Standard 2.0 specification](https://github.com/anza-xyz/wallet-standard/blob/master/SPEC.md).
- */
-// Note: version 1.1.0 adds support for offchain messages, so wallets supporting that version must support the
-// `useOffchainMessage` option in the input of the `signIn` method.
-export type SolanaSignInVersion = '1.0.0' | '1.1.0' | '2.0.0';
+/** Version 1.1.0 introduced optional offchain signing. Version 2.0.0 requires it. */
+export type SolanaSignInVersion = SolanaSignInFeature[typeof SolanaSignIn]['version'];
 
-/** TODO: docs */
-export type SolanaSignInMethod = (...inputs: readonly SolanaSignInInput[]) => Promise<readonly SolanaSignInOutput[]>;
+type RawSignInInput = SolanaSignInInput & { readonly useOffchainMessage?: never };
+type SignInInputV1 = SolanaSignInInput & { readonly useOffchainMessage?: { messageVersion: 1 } };
+
+/** Version 1.1.0 supports offchain message version 1 and retains raw SIWS for compatibility. */
+export type SolanaSignInMethod = {
+    /** @deprecated Request an offchain message with `useOffchainMessage: { messageVersion: 1 }`. */
+    (...inputs: readonly RawSignInInput[]): Promise<readonly SolanaSignInOutput[]>;
+    (...inputs: readonly SignInInputV1[]): Promise<readonly SolanaSignInOutput[]>;
+};
+
+/** Sign one or more SIWS requests, each with an explicit offchain message version. */
+export type SolanaSignInMethodV2 = (
+    input: SolanaSignInInputV2,
+    ...inputs: readonly SolanaSignInInputV2[]
+) => Promise<readonly SolanaSignInOutputV2[]>;
+
+/** Version 2 wallets must reject requests that omit `useOffchainMessage`. */
+export type SolanaSignInInputV2 = SolanaSignInInput & { readonly useOffchainMessage: OffchainMessageConfig };
+
+/** Version 2 wallets must identify the signature scheme and the signed offchain message format. */
+export type SolanaSignInOutputV2 = SolanaSignInOutput & {
+    readonly signatureType: SolanaSignatureScheme;
+    readonly signedMessageFormat: SignedMessageFormat;
+};
 
 /** Input for signing in. */
 export interface SolanaSignInInput {
@@ -103,11 +126,9 @@ export interface SolanaSignInInput {
     readonly resources?: readonly string[];
 
     /**
-     * Optional configuration for using offchain messages.
-     * If provided, the wallet must use an offchain message for signing in instead of an onchain message.
-     * Note that only wallets advertising version: 1.1.0 or later of the feature support this option, and only wallets
-     * advertising version: 2.0.0 or later support version 2 offchain messages.
-     * An account that doesn't sign with Ed25519 can only sign in with a version 2 offchain message.
+     * Required in version 2.0.0. Omitting this requests deprecated raw SIWS on older wallets.
+     * Version 1.1.0 supports offchain message version 1. Version 2.0.0 supports both versions.
+     * An account that doesn't sign with Ed25519 requires offchain message version 2.
      */
     readonly useOffchainMessage?: OffchainMessageConfig;
 }
@@ -122,7 +143,7 @@ export interface SolanaSignInOutput {
 
     /**
      * Message bytes that were signed.
-     * The wallet may prefix or otherwise modify the message before signing it.
+     * For offchain signing this includes the preamble and the UTF-8 SIWS text.
      */
     readonly signedMessage: Uint8Array;
 

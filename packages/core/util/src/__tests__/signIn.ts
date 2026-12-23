@@ -93,6 +93,48 @@ describe('verifySignIn()', () => {
         expect(verifySignIn(input, signIn(input))).toBe(true);
     });
 
+    it.each([1, 2] as const)('verifies SIWS wrapped in a version %i offchain message', (messageVersion) => {
+        const input = { domain: 'solana.com', nonce: '12345678', useOffchainMessage: { messageVersion } };
+        const raw = signIn(input);
+        const domain = Buffer.from('ff736f6c616e61206f6666636861696e', 'hex');
+        const signedMessage = new Uint8Array([...domain, messageVersion, 1, ...publicKey, ...raw.signedMessage]);
+        const output = {
+            ...raw,
+            signedMessage,
+            signature: ed25519.sign(signedMessage, secretKey),
+            signedMessageFormat: { kind: 'offchainMessage', messageVersion },
+        } as const;
+
+        expect(verifySignIn(input, output)).toBe(true);
+        expect(deriveSignInMessage(input, output)).toEqual(signedMessage);
+        expect(deriveSignInMessageText(input, output)).toBe(new TextDecoder().decode(raw.signedMessage));
+        expect(verifySignIn({ ...input, nonce: '87654321' }, output)).toBe(false);
+        expect(verifySignIn({ ...input, domain: 'example.com' }, output)).toBe(false);
+        expect(verifySignIn(input, raw)).toBe(false);
+        expect(verifySignIn({ ...input, useOffchainMessage: undefined }, output)).toBe(false);
+        expect(verifySignIn(input, { ...output, signedMessageFormat: undefined })).toBe(messageVersion === 1);
+        expect(verifySignIn(input, { ...output, signatureType: undefined })).toBe(messageVersion === 1);
+        const otherVersion = messageVersion === 1 ? 2 : 1;
+        expect(
+            verifySignIn(input, {
+                ...output,
+                signedMessageFormat: { kind: 'offchainMessage', messageVersion: otherVersion },
+            })
+        ).toBe(false);
+        expect(verifySignIn({ ...input, useOffchainMessage: { messageVersion: otherVersion } }, output)).toBe(false);
+
+        // A valid signature over a different signer set or noncanonical text must still fail.
+        for (const bytes of [
+            new Uint8Array([...domain, messageVersion, 1, ...new Uint8Array(32), ...raw.signedMessage]),
+            new Uint8Array([...domain, messageVersion, 2, ...new Uint8Array(32), ...publicKey, ...raw.signedMessage]),
+            new Uint8Array([...signedMessage, 10]),
+        ]) {
+            expect(
+                verifySignIn(input, { ...output, signedMessage: bytes, signature: ed25519.sign(bytes, secretKey) })
+            ).toBe(false);
+        }
+    });
+
     it('rejects an account address that does not match the public key', () => {
         const input = { domain: 'solana.com' };
         expect(verifySignIn(input, signIn(input, { messageAddress: otherAddress, accountAddress: otherAddress }))).toBe(

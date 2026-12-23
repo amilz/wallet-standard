@@ -60,73 +60,38 @@ export type SolanaSignOffchainMessageMethod = (
     ...inputs: readonly SolanaSignOffchainMessageInput[]
 ) => Promise<readonly SolanaSignOffchainMessageOutput[]>;
 
-/**
- * Input for signing an offchain message.
- * Discriminated on `messageVersion` to enforce version-specific fields at the type level.
- */
+/** Input for signing an offchain message. */
 export type SolanaSignOffchainMessageInput = SolanaSignOffchainMessageInputV1 | SolanaSignOffchainMessageInputV2;
 
-/** Input for signing a version 1 offchain message. */
-export interface SolanaSignOffchainMessageInputV1 {
-    /** Offchain message specification version. */
-    readonly messageVersion: 1;
-
-    /**
-     * Account to use.
-     * Its public key must appear in `requiredSigners`.
-     * An account that doesn't sign with Ed25519 can't sign a version 1 offchain message.
-     */
+interface OffchainMessageInput {
+    /** Account to sign with. Its 32-byte address must appear in `requiredSigners`. */
     readonly account: WalletAccount;
 
-    /**
-     * UTF-8 message body, as string.
-     * The wallet must encode this as UTF-8 using the [WHATWG TextEncoder Standard](https://encoding.spec.whatwg.org/#interface-textencoder)
-     */
+    /** Message body, encoded as UTF-8 by the wallet without normalization. */
     readonly message: string;
 
     /**
-     * Required signer public keys, 32 bytes each.
-     * The wallet sorts these lexicographically and rejects duplicates internally to produce the
-     * canonical preamble required by the specification.
-     * Must be non-empty and must contain the public key of `account`.
-     */
-    readonly requiredSigners: readonly WalletAccount['publicKey'][];
-}
-
-/** Input for signing a version 2 offchain message. */
-export interface SolanaSignOffchainMessageInputV2 {
-    /** Offchain message specification version. */
-    readonly messageVersion: 2;
-
-    /**
-     * Account to use.
-     * Its address must appear in `requiredSigners`.
-     */
-    readonly account: WalletAccount;
-
-    /**
-     * UTF-8 message body, as string.
-     * The wallet must encode this as UTF-8 using the [WHATWG TextEncoder Standard](https://encoding.spec.whatwg.org/#interface-textencoder)
-     * Must be non-empty and must not have an unpaired surrogate.
-     */
-    readonly message: string;
-
-    /**
-     * Required signer addresses, 32 bytes each, 255 at most.
-     * The address of an Ed25519 signer is its public key. The address of a signer of any other scheme is the 32 bytes
-     * that the `address` of its account encodes, not its `publicKey`.
-     * The wallet sorts these lexicographically and rejects duplicates internally to produce the
-     * canonical preamble required by the specification.
-     * Must be non-empty and must contain the address of `account`.
+     * One to 255 distinct 32-byte signer addresses. The wallet sorts them lexicographically by byte.
+     * For Ed25519 the address bytes are the public key. For other schemes decode the account's base58 address.
      */
     readonly requiredSigners: readonly ReadonlyUint8Array[];
+}
+
+/** Version 1 requires Ed25519 public keys for all signers. */
+export interface SolanaSignOffchainMessageInputV1 extends OffchainMessageInput {
+    readonly messageVersion: 1;
+}
+
+/** Version 2 supports every signature scheme and requires non-empty text without unpaired surrogates. */
+export interface SolanaSignOffchainMessageInputV2 extends OffchainMessageInput {
+    readonly messageVersion: 2;
 }
 
 /** Output of signing an offchain message. */
 export interface SolanaSignOffchainMessageOutput {
     /**
      * Full preamble and body bytes that the wallet constructed and signed.
-     * Returned verbatim so the verifier can validate the signature without rebuilding the preamble.
+     * The verifier must check these bytes against the requested version, signers and message.
      */
     readonly signedOffchainMessage: ReadonlyUint8Array;
 
